@@ -1,0 +1,51 @@
+name: Publish portfolio tour
+on:
+  workflow_dispatch:
+    inputs:
+      checksum:
+        description: SHA-256 of the approved browser build
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify the production package
+        env:
+          PACKAGE_URL: ${{ secrets.PAGES_BUILD_URL }}
+          CHECKSUM: ${{ inputs.checksum }}
+        run: |
+          set -euo pipefail
+          [[ "$CHECKSUM" =~ ^[0-9a-f]{64}$ ]]
+          curl --proto '=https' --fail --silent --show-error --retry 3 --output build.tar "$PACKAGE_URL"
+          printf '%s  build.tar\n' "$CHECKSUM" | sha256sum --check
+          mkdir public
+          tar -xf build.tar -C public
+          test -f public/index.html
+          test ! -e public/film
+          test ! -e public/js
+          test -z "$(find public -name '*.map' -o -name '.git' -o -name '*.dat')"
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: public
+          retention-days: 1
+  publish:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4
